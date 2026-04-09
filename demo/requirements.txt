@@ -1,0 +1,5 @@
+fastapi>=0.110
+uvicorn>=0.29
+torch>=2.0
+transformers>=4.40
+safetensors>=0.4
