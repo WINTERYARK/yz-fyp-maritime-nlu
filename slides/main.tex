@@ -1,0 +1,407 @@
+\documentclass[aspectratio=169]{beamer}
+
+% ---- Theme and Color ----
+\usetheme{Madrid}
+\usecolortheme{default}
+\setbeamerfont{title}{size=\Large, series=\bfseries}
+\setbeamerfont{subtitle}{size=\normalsize}
+
+% ---- Packages ----
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{amsmath}
+\usepackage{tikz}
+\usetikzlibrary{shapes, arrows.meta, positioning}
+\usepackage{hyperref}
+
+% ---- Meta ----
+\title{A Joint NLU System for Maritime Communication}
+\subtitle{Simultaneous Intent Classification and Named Entity Recognition\\in Chinese-English Mixed Maritime Instructions}
+\author{ZhenYu}
+\institute{
+  Xi'an Jiaotong-Liverpool University\\[4pt]
+  Supervisor: YongYue
+}
+\date{April 2026}
+
+% ---- Slide numbering ----
+\setbeamertemplate{footline}{
+  \leavevmode\hbox{%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{author in head/foot}%
+      \usebeamerfont{author in head/foot}\insertshortauthor
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,center]{title in head/foot}%
+      \usebeamerfont{title in head/foot}\insertshorttitle
+    \end{beamercolorbox}%
+    \begin{beamercolorbox}[wd=.333333\paperwidth,ht=2.25ex,dp=1ex,right]{date in head/foot}%
+      \usebeamerfont{date in head/foot}\insertshortdate{}\hspace*{2em}
+      \insertframenumber{} / \inserttotalframenumber\hspace*{2ex}
+    \end{beamercolorbox}%
+  }\vskip0pt
+}
+
+\begin{document}
+
+% ==============================================================
+% Slide 1: Title Page
+% ==============================================================
+\begin{frame}[plain]
+  \vspace*{1.0cm}
+  \titlepage
+\end{frame}
+
+% ==============================================================
+% Slide 2: Outline
+% ==============================================================
+\begin{frame}{Outline}
+  \tableofcontents
+\end{frame}
+
+% ==============================================================
+% Section 1: Introduction
+% ==============================================================
+\section{Introduction}
+
+\begin{frame}{Introduction}
+  \begin{columns}[T]
+    \begin{column}{0.55\textwidth}
+      \textbf{Background}
+      \begin{itemize}
+        \item Maritime communication relies on \textbf{Standardised Maritime Communication Phrases (SMCP)} for safety-critical operations.
+        \item In practice, operators frequently use \textbf{Chinese-English mixed} instructions, introducing ambiguity.
+        \item Manual interpretation is \textbf{error-prone} and \textbf{time-consuming}, especially in high-traffic or emergency scenarios.
+      \end{itemize}
+
+    \end{column}
+
+    \begin{column}{0.42\textwidth}
+      \begin{block}{Motivation}
+        \begin{itemize}
+          \item Existing \textbf{Natural Language Understanding (NLU)} systems target \textbf{monolingual} settings and fail on code-switching scenarios
+          \item A joint model can reduce human error and enable \textbf{real-time automated} maritime command understanding
+        \end{itemize}
+      \end{block}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================
+% Section 2: Project Objectives and Scope
+% ==============================================================
+\section{Project Objectives and Scope}
+
+\begin{frame}{Project Objectives and Scope}
+  \textbf{Objectives}
+  \begin{enumerate}
+    \item Develop a \textbf{joint Natural Language Understanding (NLU) model} that simultaneously performs intent classification (14 intent types) and named entity recognition (4 entity types) on Chinese-English mixed maritime instructions.
+    \item Compare a \textbf{Chinese-specific encoder} (RoBERTa-wwm) with a \textbf{multilingual encoder} (XLM-RoBERTa) to evaluate cross-lingual effectiveness.
+    \item Build an \textbf{end-to-end demonstration system} that integrates speech recognition, Natural Language Understanding (NLU) inference, Standardised Maritime Communication Phrases (SMCP) generation, and real-time visualisation.
+  \end{enumerate}
+
+  \vspace{8pt}
+  \textbf{Scope}
+  \begin{itemize}
+    \item \textbf{Data}: 1{,}064 annotated maritime instruction sentences with character-level Begin-Inside-Outside (BIO) tagging.
+    \item \textbf{Tasks}: Joint intent classification + slot-filling named entity recognition (NER).
+    \item \textbf{Languages}: Chinese-English mixed text (code-switching).
+    \item \textbf{Domain}: Maritime vessel traffic service (VTS) communication.
+    \item \textbf{Deployment}: Web-based interactive demo with FastAPI backend and Canvas-based visualisation.
+  \end{itemize}
+\end{frame}
+
+% ==============================================================
+% Section 3: Methodology
+% ==============================================================
+\section{Methodology}
+
+% ---- 3.1 Overview ----
+\begin{frame}{Methodology --- Overview}
+  \begin{center}
+    \includegraphics[width=0.85\textwidth]{results/figures/experiment_workflow_horizontal.png}
+  \end{center}
+\end{frame}
+
+% ---- 3.2 Data Processing & Dynamic Label Alignment ----
+\begin{frame}{Methodology --- Data Processing \& Dynamic Label Alignment}
+  \begin{columns}[T]
+    \begin{column}{0.52\textwidth}
+      \centering
+      \includegraphics[height=0.82\textheight]{results/figures/data_pipeline.png}
+    \end{column}
+
+    \begin{column}{0.46\textwidth}
+      \vspace{12pt}
+      \begin{itemize}
+        \item \textbf{Raw Data}: 38{,}011 char-level annotated rows, Chinese-English mixed.
+        \item \textbf{Joint Formulation}: Grouped into 1{,}064 samples, each with intent label + Begin-Inside-Outside (BIO) entity sequence.
+        \item \textbf{Alignment Challenge}: Sub-word tokenisation causes char--token length mismatch.
+        \item \textbf{Solution}: \texttt{offset\_mapping} aligns BIO labels to tokens; special tokens set to $-100$.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- 3.3 Core Joint NLU Architecture ----
+\begin{frame}{Methodology --- Core Joint NLU Architecture}
+  \begin{columns}[T,onlytextwidth,totalwidth=\textwidth]
+    \begin{column}{0.54\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.80\textheight,keepaspectratio]{results/figures/methodology_architecture.png}
+    \end{column}
+    \hfill
+    \begin{column}{0.42\textwidth}
+      \footnotesize
+      \textbf{Dual-head mechanism}
+      \begin{itemize}\setlength{\itemsep}{4pt}
+        \item A \textbf{shared encoder} first transforms the whole maritime command into contextual representations.
+        \item The \textbf{intent head} reads the sentence-level representation and predicts the global command type.
+        \item The \textbf{named entity recognition head} reads token-level representations and predicts BIO tags for vessel, location, area type, and action modifier.
+        \item This design allows \textbf{global understanding} and \textbf{local entity extraction} to be learned in one unified model.
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- 3.4 Demo System Architecture ----
+\begin{frame}{Methodology --- Demo System Architecture}
+  \begin{columns}[T]
+    \begin{column}{0.58\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.68\textheight,keepaspectratio]{results/figures/demo_architecture.png}
+    \end{column}
+
+    \begin{column}{0.38\textwidth}
+      \footnotesize
+      \textbf{Demo pipeline}
+      \begin{itemize}
+        \item User speech or text enters the frontend.
+        \item Backend performs Automatic Speech Recognition (ASR) and Natural Language Understanding (NLU) inference.
+        \item Intent and entities are mapped into structured actions and SMCP-style phrases.
+        \item The result is visualised in the web interface for demonstration.
+      \end{itemize}
+
+      \vspace{2pt}
+      \textbf{System function}
+      \begin{itemize}
+        \item input understanding
+        \item semantic parsing
+        \item phrase generation
+        \item real-time visual feedback
+      \end{itemize}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================
+% Section 4: Experimental Results
+% ==============================================================
+\section{Experimental Results}
+
+% ---- 4.1 Main Comparison ----
+\begin{frame}{Experimental Results --- Main Comparison}
+  \begin{center}
+    \includegraphics[width=0.92\textwidth,height=0.78\textheight,keepaspectratio]{results/figures/comparison_v1_v2.png}
+  \end{center}
+\end{frame}
+
+% ---- 4.2 Detailed Error Analysis ----
+\begin{frame}{Experimental Results --- Detailed Analysis}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.76\textheight,keepaspectratio]{results/figures/confusion_matrix_v2.png}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.76\textheight,keepaspectratio]{results/figures/comparison_ner_detail.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- 4.3 Summary Comparison ----
+\begin{frame}{Experimental Results --- Summary Comparison}
+  \begin{columns}[T]
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.76\textheight,keepaspectratio]{results/figures/radar_chart.png}
+    \end{column}
+    \begin{column}{0.49\textwidth}
+      \centering
+      \includegraphics[width=\textwidth,height=0.76\textheight,keepaspectratio]{results/figures/parameter_efficiency.png}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================
+% Section 5: Discussion
+% ==============================================================
+\section{Discussion}
+
+% ---- 5.1 Model Comparison & SMCP Output ----
+\begin{frame}{Discussion --- Model Comparison \& SMCP Output}
+  \begin{columns}[T]
+    \begin{column}{0.53\textwidth}
+      \footnotesize
+      \textbf{Key findings}
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item XLM-RoBERTa (V2) achieves \textbf{80.75\%} intent accuracy, a \textbf{+9.39\,pp} gain over RoBERTa-wwm (V1, 71.36\%).
+        \item Its multilingual pre-training better captures Chinese-English code-switching patterns.
+        \item Intent macro-F1 rises from 0.657 to \textbf{0.767}; recall improves from 0.669 to \textbf{0.773}.
+        \item Named Entity Recognition (NER) entity-F1 remains comparable (0.465 vs.\ 0.478), indicating that token-level tagging is a shared bottleneck.
+      \end{itemize}
+    \end{column}
+    \begin{column}{0.45\textwidth}
+      \scriptsize
+      \textbf{Natural language $\rightarrow$ Structured maritime command}
+
+      \vspace{4pt}
+      \renewcommand{\arraystretch}{1.10}
+      \begin{tabular}{@{}p{2.8cm}p{3.4cm}@{}}
+        \toprule
+        \textbf{Natural Input} & \textbf{Structured Output} \\
+        \midrule
+        Avoid Channel A before 15:00. There is construction there. &
+        \begin{tabular}[t]{@{}l@{}}\ttfamily
+          action=avoid\\
+          area=Channel A\\
+          deadline<15:00\\
+          reason=construction
+        \end{tabular} \\
+        \addlinespace
+        Fishing boats are gathering on the east side, make a wider detour. &
+        \begin{tabular}[t]{@{}l@{}}\ttfamily
+          route=reroute\\
+          region=east fishing zone\\
+          offset=wider\\
+          priority=high
+        \end{tabular} \\
+        \addlinespace
+        Turn to starboard and keep at least 2 nautical miles from the tanker. &
+        \begin{tabular}[t]{@{}l@{}}\ttfamily
+          action=alter\_course\\
+          direction=starboard\\
+          target=tanker\\
+          min\_distance=2nm
+        \end{tabular} \\
+        \bottomrule
+      \end{tabular}
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ---- 5.2 NER Performance Analysis ----
+\begin{frame}{Discussion --- NER Performance Analysis}
+  \footnotesize
+  \textbf{Why is NER entity-F1 low ($\sim$0.47) for both models?}
+
+  \vspace{6pt}
+  \begin{columns}[T]
+    \begin{column}{0.48\textwidth}
+      \textbf{1.\ Severe class imbalance in BIO labels}
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item Over 80\% of tokens are tagged \texttt{O}; entity tokens are sparse.
+        \item Cross-entropy is dominated by the majority class:
+          \vspace{-2pt}
+          \[
+          \mathcal{L}_{\text{ner}} = -\!\sum_{t=1}^{n}\sum_{c}\; y_{tc}\,\log\hat{y}_{tc}
+          \]
+          \vspace{-8pt}
+
+          Most loss gradient comes from \texttt{O} tokens, so the model under-predicts entity boundaries.
+      \end{itemize}
+
+      \vspace{4pt}
+      \textbf{2.\ Sub-word tokenisation misalignment}
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item A single Chinese character may split into 2--3 sub-word tokens.
+        \item Despite \texttt{offset\_mapping} alignment, boundary labels (\texttt{B-}$\!\to$\texttt{I-}) can be diluted across fragments, especially for short entities.
+      \end{itemize}
+    \end{column}
+
+    \begin{column}{0.48\textwidth}
+      \textbf{3.\ Precision--Recall gap}
+      \begin{itemize}\setlength{\itemsep}{2pt}
+        \item Both models show higher recall ($\sim$0.57) than precision ($\sim$0.40), meaning many predicted entities are false positives.
+        \item This suggests the model identifies entity-like spans but struggles with exact boundary delineation:
+          \vspace{-2pt}
+          \[
+          P = \frac{|\text{pred} \cap \text{gold}|}{|\text{pred}|},\quad
+          R = \frac{|\text{pred} \cap \text{gold}|}{|\text{gold}|}
+          \]
+      \end{itemize}
+
+      \vspace{4pt}
+      \textbf{Potential improvements:} focal loss, data augmentation, Conditional Random Field (CRF) decoding, or span-based NER formulation.
+    \end{column}
+  \end{columns}
+\end{frame}
+
+% ==============================================================
+% Section 6: Future Work
+% ==============================================================
+\section{Future Work}
+
+\begin{frame}{Future Work}
+  \small
+  \renewcommand{\arraystretch}{1.12}
+  \centering
+  \begin{tabular}{@{}p{4.5cm}p{6.4cm}@{}}
+    \toprule
+    \textbf{Planned Change} & \textbf{Expected Effect} \\
+    \midrule
+    Add a Conditional Random Field (CRF) decoding layer &
+    more valid BIO transitions and more stable entity boundaries \\
+    \addlinespace
+    Use focal loss or class-balanced loss &
+    higher recall for low-frequency entity types \\
+    \addlinespace
+    Expand the annotated maritime dataset &
+    better generalisation and higher NER F1 \\
+    \addlinespace
+    Build a lightweight deployment model &
+    lower inference latency for onboard deployment \\
+    \bottomrule
+  \end{tabular}
+\end{frame}
+
+% ==============================================================
+% Section 7: Conclusion
+% ==============================================================
+\section{Conclusion}
+
+\begin{frame}{Conclusion}
+  \begin{columns}[T,onlytextwidth]
+    \column{0.60\textwidth}
+    \begin{itemize}\setlength{\itemsep}{8pt}
+      \item Built a \textbf{joint maritime NLU system} for intent classification and NER on Chinese-English mixed commands.
+      \item \textbf{V2 (XLM-R)} is the best model and clearly outperforms the Chinese RoBERTa baseline.
+      \item A working \textbf{demo pipeline} was implemented for command understanding and standardised output generation.
+    \end{itemize}
+
+    \column{0.36\textwidth}
+    \begin{block}{Key Results}
+      \centering
+      \textbf{V2 Best Performance}
+
+      \vspace{6pt}
+      Intent Accuracy: \textbf{80.75\%}
+
+      Macro F1: \textbf{0.767}
+
+      NER F1: \textbf{0.478}
+    \end{block}
+  \end{columns}
+\end{frame}
+
+\begin{frame}[plain]
+  \vfill
+  \begin{center}
+    {\Huge \textbf{Thank You}}
+
+    \vspace{18pt}
+    {\Large Q\&A}
+  \end{center}
+  \vfill
+\end{frame}
+
+\end{document}

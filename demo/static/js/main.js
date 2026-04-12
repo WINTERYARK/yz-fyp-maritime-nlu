@@ -19,34 +19,146 @@
   const entityResult   = document.getElementById('entityResult');
   const smcpEn         = document.getElementById('smcpEn');
   const smcpZh         = document.getElementById('smcpZh');
-  const historyList    = document.getElementById('historyList');
   const modelStatus    = document.getElementById('modelStatus');
 
   let isLoading = false;
+  let isVoiceProcessing = false;
+  let voiceFeedbackTimer = null;
+  let voiceBackendAvailable = true;
+  let voiceUnavailableReason = '';
 
   // ---- Init scene ----
   MaritimeScene.init(document.getElementById('maritimeCanvas'));
 
+  function normalizeVoiceTranscript(text) {
+    return text.replace(/[，。！？,.!?]/g, '').replace(/\s+/g, '').trim();
+  }
+
+  function showVoiceFeedback(message, tone = 'info', timeoutMs = 0) {
+    clearTimeout(voiceFeedbackTimer);
+
+    voiceFeedback.classList.remove('hidden', 'is-recording', 'is-error', 'is-success', 'is-info');
+    voiceFeedback.classList.add(`is-${tone}`);
+    voiceText.textContent = message;
+
+    if (timeoutMs > 0) {
+      voiceFeedbackTimer = window.setTimeout(() => {
+        if (!SpeechInput.isRecording && !isVoiceProcessing) {
+          hideVoiceFeedback();
+        }
+      }, timeoutMs);
+    }
+  }
+
+  function hideVoiceFeedback() {
+    clearTimeout(voiceFeedbackTimer);
+    voiceFeedback.classList.add('hidden');
+    voiceFeedback.classList.remove('is-recording', 'is-error', 'is-success', 'is-info');
+    voiceText.textContent = '';
+  }
+
+  function syncVoiceButtonState() {
+    const disabled = !SpeechInput.supported || !voiceBackendAvailable || isVoiceProcessing || isLoading;
+    voiceBtn.disabled = disabled;
+    voiceBtn.title = voiceUnavailableReason || voiceBtn.title || 'Voice input';
+  }
+
+  async function blobToBase64(blob) {
+    return await new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onloadend = () => {
+        if (typeof reader.result !== 'string') {
+          reject(new Error('Failed to read recording.'));
+          return;
+        }
+
+        const parts = reader.result.split(',');
+        resolve(parts[parts.length - 1] || '');
+      };
+      reader.onerror = () => reject(new Error('Failed to read recording.'));
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function parseApiError(resp, fallbackMessage) {
+    try {
+      const payload = await resp.json();
+      if (payload && payload.detail) {
+        return payload.detail;
+      }
+    } catch (e) {
+      /* ignore */
+    }
+    return fallbackMessage;
+  }
+
+  async function transcribeAudio(blob, mimeType) {
+    isVoiceProcessing = true;
+    syncVoiceButtonState();
+    showVoiceFeedback('Recording complete, transcribing...', 'info');
+
+    try {
+      const audioBase64 = await blobToBase64(blob);
+      const resp = await fetch('/api/transcribe', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          audio_base64: audioBase64,
+          mime_type: mimeType,
+        }),
+      });
+
+      if (!resp.ok) {
+        throw new Error(await parseApiError(resp, `Audio transcription failed (HTTP ${resp.status})`));
+      }
+
+      const data = await resp.json();
+      const normalizedText = normalizeVoiceTranscript(data.text || '');
+
+      if (!normalizedText) {
+        throw new Error('Whisper did not recognize valid text, please try again.');
+      }
+
+      commandInput.value = normalizedText;
+      showVoiceFeedback(`Recognized: ${normalizedText}`, 'success', 3500);
+      await submitCommand(normalizedText);
+    } catch (err) {
+      const message = err instanceof Error ? err.message : 'Audio transcription failed';
+      showVoiceFeedback(message, 'error', 6000);
+      MaritimeScene.showNotification(message);
+    } finally {
+      isVoiceProcessing = false;
+      syncVoiceButtonState();
+    }
+  }
+
   // ---- Init speech ----
   SpeechInput.init({
-    onResult(text, isFinal) {
-      commandInput.value = text;
-      if (isFinal) {
-        submitCommand();
-      }
+    onAudioCaptured(blob, mimeType) {
+      transcribeAudio(blob, mimeType);
     },
     onStateChange(recording) {
       voiceBtn.classList.toggle('recording', recording);
-      voiceFeedback.classList.toggle('hidden', !recording);
-      voiceText.textContent = recording ? 'Listening …' : '';
+      if (recording) {
+        showVoiceFeedback('Recording, click microphone to stop. Max 10 seconds.', 'recording');
+      } else if (!isVoiceProcessing && voiceFeedback.classList.contains('is-recording')) {
+        hideVoiceFeedback();
+      }
     },
+    onError(message) {
+      showVoiceFeedback(message, 'error', 6000);
+      MaritimeScene.showNotification(message);
+    },
+    onUnsupported(message) {
+      showVoiceFeedback(message, 'info');
+    }
   });
 
   if (!SpeechInput.supported) {
-    voiceBtn.title = 'Voice input not supported in this browser';
-    voiceBtn.style.opacity = '0.4';
-    voiceBtn.style.cursor = 'not-allowed';
+    voiceUnavailableReason = SpeechInput.unavailableReason || 'Recording not supported in this browser';
+    showVoiceFeedback(voiceUnavailableReason, 'info');
   }
+  syncVoiceButtonState();
 
   // ---- Event listeners ----
   submitBtn.addEventListener('click', submitCommand);
@@ -57,16 +169,17 @@
     }
   });
   voiceBtn.addEventListener('click', () => {
-    if (SpeechInput.supported) SpeechInput.toggle();
+    if (!voiceBtn.disabled) SpeechInput.toggle();
   });
 
   // ---- API call ----
-  async function submitCommand() {
-    const text = commandInput.value.trim();
+  async function submitCommand(overrideText = null) {
+    const text = (overrideText == null ? commandInput.value : overrideText).trim();
     if (!text || isLoading) return;
 
     isLoading = true;
     submitBtn.disabled = true;
+    syncVoiceButtonState();
     showLoading(true);
 
     try {
@@ -78,22 +191,34 @@
 
       if (!resp.ok) throw new Error(`HTTP ${resp.status}`);
       const data = await resp.json();
+      
       displayResults(data);
-      addHistory(data);
       MaritimeScene.executeAction(data.boat_action);
       modelStatus.classList.add('ready');
+      
+      // Clear input after successful submission
+      commandInput.value = '';
     } catch (err) {
       console.error('[API]', err);
       MaritimeScene.showNotification('API request failed');
     } finally {
       isLoading = false;
       submitBtn.disabled = false;
+      syncVoiceButtonState();
       showLoading(false);
+      commandInput.focus(); // Keep focus for next command
     }
   }
 
   function showLoading(on) {
     submitBtn.style.opacity = on ? '0.5' : '1';
+    if (on) {
+      // Add visual loading feedback to the button
+      submitBtn.innerHTML = '<div class="spinner" style="width:20px;height:20px;border-width:2px;"></div>';
+    } else {
+      // Restore SVG icon
+      submitBtn.innerHTML = '<svg viewBox="0 0 24 24" width="20" height="20"><path fill="currentColor" d="M2.01 21L23 12 2.01 3 2 10l15 2-15 2z"/></svg>';
+    }
   }
 
   // ---- Display results ----
@@ -141,42 +266,8 @@
     smcpZh.textContent = data.smcp_zh;
   }
 
-  // ---- History ----
-  const history = [];
-
-  function addHistory(data) {
-    const time = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-    history.unshift({ text: data.input_text, intent: data.intent, time, data });
-
-    renderHistory();
-    commandInput.value = '';
-  }
-
-  function renderHistory() {
-    historyList.innerHTML = '';
-    if (history.length === 0) {
-      historyList.innerHTML = '<div class="placeholder-text">No commands yet</div>';
-      return;
-    }
-    for (const item of history) {
-      const el = document.createElement('div');
-      el.className = 'history-item';
-      el.innerHTML = `
-        <span class="h-intent">${item.intent}</span>
-        <span class="h-text">${item.text}</span>
-        <span class="h-time">${item.time}</span>
-      `;
-      el.addEventListener('click', () => {
-        commandInput.value = item.text;
-        displayResults(item.data);
-        MaritimeScene.executeAction(item.data.boat_action);
-      });
-      historyList.appendChild(el);
-    }
-  }
-
   // ---- Mark model ready once first call succeeds ----
-  // Also try a health ping on load
+  // Also try a health ping and ASR status on load
   (async () => {
     try {
       const resp = await fetch('/api/predict', {
@@ -187,6 +278,41 @@
       if (resp.ok) modelStatus.classList.add('ready');
     } catch (e) {
       /* model not ready yet */
+    }
+  })();
+
+  (async () => {
+    try {
+      const resp = await fetch('/api/asr-status');
+      if (!resp.ok) {
+        voiceBackendAvailable = false;
+        if (SpeechInput.supported) {
+          voiceUnavailableReason = 'Unable to reach Whisper backend.';
+          showVoiceFeedback(voiceUnavailableReason, 'info');
+        }
+        syncVoiceButtonState();
+        return;
+      }
+
+      const data = await resp.json();
+      voiceBackendAvailable = !!data.available;
+      if (SpeechInput.supported) {
+        voiceUnavailableReason = data.available ? 'Click to record audio' : (data.detail || 'Whisper backend unavailable');
+      }
+      syncVoiceButtonState();
+
+      if (SpeechInput.supported && !data.available) {
+        showVoiceFeedback(voiceUnavailableReason, 'info');
+      }
+    } catch (e) {
+      voiceBackendAvailable = false;
+      if (SpeechInput.supported) {
+        voiceUnavailableReason = 'Cannot connect to Whisper backend.';
+      }
+      syncVoiceButtonState();
+      if (SpeechInput.supported) {
+        showVoiceFeedback(voiceUnavailableReason, 'info');
+      }
     }
   })();
 })();

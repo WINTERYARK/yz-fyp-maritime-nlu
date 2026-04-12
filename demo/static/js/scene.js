@@ -10,12 +10,12 @@ const MaritimeScene = (() => {
 
   // ---- Scene locations (normalised 0-1, mapped to canvas on render) ----
   const LOCATIONS = {
-    anchorage_1: { nx: 0.25, ny: 0.30, label: '1号锚地', radius: 50 },
-    anchorage_2: { nx: 0.60, ny: 0.20, label: '2号锚地', radius: 45 },
-    anchorage_3: { nx: 0.45, ny: 0.65, label: '3号锚地', radius: 42 },
-    channel:     { nx: 0.78, ny: 0.50, label: '主航道 / TSS', isChannel: true },
-    harbor:      { nx: 0.12, ny: 0.78, label: '港区', radius: 55 },
-    dock:        { nx: 0.08, ny: 0.90, label: '码头', isDock: true },
+    anchorage_1: { nx: 0.20, ny: 0.30, label: 'Anchorage 1', radius: 50 },
+    anchorage_2: { nx: 0.80, ny: 0.25, label: 'Anchorage 2', radius: 45 },
+    anchorage_3: { nx: 0.25, ny: 0.65, label: 'Anchorage 3', radius: 42 },
+    channel:     { nx: 0.50, ny: 0.50, label: 'Main Channel / TSS', isChannel: true },
+    harbor:      { nx: 0.85, ny: 0.75, label: 'Harbor', radius: 55 },
+    dock:        { nx: 0.90, ny: 0.90, label: 'Dock', isDock: true },
   };
 
   function loc(key) {
@@ -64,8 +64,8 @@ const MaritimeScene = (() => {
     resize();
     window.addEventListener('resize', resize);
 
-    boat.x = W * 0.50;
-    boat.y = H * 0.50;
+    boat.x = W * 0.70;
+    boat.y = H * 0.55;
     boat.targetX = boat.x;
     boat.targetY = boat.y;
 
@@ -219,42 +219,17 @@ const MaritimeScene = (() => {
     const l = LOCATIONS.dock;
     const cx = l.nx * W;
     const cy = l.ny * H;
-    const dw = 60 * (W / 900);
-    const dh = 12 * (W / 900);
+    const dw = 80 * (W / 900);
+    const dh = 16 * (W / 900);
 
     ctx.fillStyle = 'rgba(158,158,158,0.25)';
-    ctx.fillRect(0, cy - dh / 2, cx + dw, dh);
+    // draw dock from right edge extending inward
+    ctx.fillRect(cx - dw, cy - dh / 2, W - (cx - dw), dh);
 
     ctx.fillStyle = 'rgba(158,158,158,0.5)';
     ctx.font = `600 ${10 * (W/900)}px sans-serif`;
     ctx.textAlign = 'center';
-    ctx.fillText(LOCATIONS.dock.label, cx + dw * 0.3, cy - dh / 2 - 6);
-  }
-
-  function drawCompass(t) {
-    const cx = W - 40;
-    const cy = 44;
-    const r = 18;
-
-    ctx.strokeStyle = 'rgba(0,188,212,0.3)';
-    ctx.lineWidth = 1.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, r, 0, Math.PI * 2);
-    ctx.stroke();
-
-    // N arrow
-    ctx.fillStyle = 'rgba(0,188,212,0.8)';
-    ctx.beginPath();
-    ctx.moveTo(cx, cy - r + 3);
-    ctx.lineTo(cx - 4, cy - r + 12);
-    ctx.lineTo(cx + 4, cy - r + 12);
-    ctx.closePath();
-    ctx.fill();
-
-    ctx.fillStyle = 'rgba(0,188,212,0.7)';
-    ctx.font = 'bold 10px sans-serif';
-    ctx.textAlign = 'center';
-    ctx.fillText('N', cx, cy - r - 5);
+    ctx.fillText(LOCATIONS.dock.label, cx - dw * 0.5, cy - dh / 2 - 6);
   }
 
   // ---- Boat drawing ----
@@ -313,17 +288,6 @@ const MaritimeScene = (() => {
 
     ctx.restore();
 
-    // idle glow
-    if (boat.state === 'idle') {
-      const pulse = 0.3 + Math.sin(t * 0.003) * 0.15;
-      ctx.strokeStyle = `rgba(0,188,212,${pulse})`;
-      ctx.lineWidth = 2;
-      ctx.setLineDash([4, 4]);
-      ctx.beginPath();
-      ctx.arc(boat.x, boat.y, BOAT_LEN * 0.8, 0, Math.PI * 2);
-      ctx.stroke();
-      ctx.setLineDash([]);
-    }
   }
 
   // ---- Notification ----
@@ -492,8 +456,6 @@ const MaritimeScene = (() => {
     drawAnchorage('anchorage_1', t);
     drawAnchorage('anchorage_2', t);
     drawAnchorage('anchorage_3', t);
-    drawCompass(t);
-
     updateBoat(t);
     drawBoat(t);
     drawNotification(t);

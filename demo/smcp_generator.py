@@ -4,6 +4,7 @@ Convert NLU results (intent + entities) into standardized SMCP
 """
 from __future__ import annotations
 
+import re
 from typing import Any
 
 INTENT_SMCP_TEMPLATES: dict[str, str] = {
@@ -24,20 +25,20 @@ INTENT_SMCP_TEMPLATES: dict[str, str] = {
 }
 
 INTENT_SMCP_TEMPLATES_ZH: dict[str, str] = {
-    "navigate": "{vessel}，驶向{destination}。{modifier}完毕。",
-    "anchor": "{vessel}，在{destination}抛锚。{modifier}完毕。",
-    "turn_around": "{vessel}，掉头，航向改变180度。{modifier}完毕。",
-    "avoid": "{vessel}，改变航向以避开{destination}。{modifier}完毕。",
-    "wait_hold": "{vessel}，保持当前位置等待。{modifier}完毕。",
-    "maintain_distance": "{vessel}，与{destination}保持安全距离。{modifier}完毕。",
-    "contact": "{vessel}，在VHF频道联系{destination}。完毕。",
-    "confirmation": "{vessel}，收到，确认。{modifier}完毕。",
-    "inquiry": "{vessel}，请求关于{destination}的信息。完毕。",
-    "instruction": "{vessel}，{modifier}遵照指示执行。完毕。",
-    "report_info": "{vessel}，报告{destination}信息。完毕。",
-    "report_position": "{vessel}，报告当前位置。完毕。",
-    "request_repetition": "{vessel}，请再说一遍。完毕。",
-    "unknown": "{vessel}，请等待。完毕。",
+    "navigate": "VESSEL {vessel}, NAVIGATE TO {destination}. {modifier}OUT.",
+    "anchor": "VESSEL {vessel}, ANCHOR AT {destination}. {modifier}OUT.",
+    "turn_around": "VESSEL {vessel}, TURN AROUND, ALTER HEADING 180 DEGREES. {modifier}OUT.",
+    "avoid": "VESSEL {vessel}, ALTER HEADING TO AVOID {destination}. {modifier}OUT.",
+    "wait_hold": "VESSEL {vessel}, HOLD CURRENT POSITION AND WAIT. {modifier}OUT.",
+    "maintain_distance": "VESSEL {vessel}, KEEP SAFE DISTANCE FROM {destination}. {modifier}OUT.",
+    "contact": "VESSEL {vessel}, CONTACT {destination} ON VHF CHANNEL. OUT.",
+    "confirmation": "VESSEL {vessel}, RECEIVED, CONFIRMED. {modifier}OUT.",
+    "inquiry": "VESSEL {vessel}, REQUEST INFO ON {destination}. OUT.",
+    "instruction": "VESSEL {vessel}, {modifier}COMPLY WITH INSTRUCTIONS. OUT.",
+    "report_info": "VESSEL {vessel}, REPORT {destination} INFO. OUT.",
+    "report_position": "VESSEL {vessel}, REPORT CURRENT POSITION. OUT.",
+    "request_repetition": "VESSEL {vessel}, SAY AGAIN. OUT.",
+    "unknown": "VESSEL {vessel}, STANDBY. OUT.",
 }
 
 INTENT_BOAT_ACTIONS: dict[str, dict[str, Any]] = {
@@ -58,21 +59,63 @@ INTENT_BOAT_ACTIONS: dict[str, dict[str, Any]] = {
 }
 
 LOCATION_ALIASES: dict[str, str] = {
-    "1号锚地": "anchorage_1",
-    "2号锚地": "anchorage_2",
-    "3号锚地": "anchorage_3",
-    "锚地": "anchorage_1",
+    "anchorage 1": "anchorage_1",
+    "anchorage_1": "anchorage_1",
+    "anchorage1": "anchorage_1",
+    "anchorage 2": "anchorage_2",
+    "anchorage_2": "anchorage_2",
+    "anchorage2": "anchorage_2",
+    "anchorage 3": "anchorage_3",
+    "anchorage_3": "anchorage_3",
+    "anchorage3": "anchorage_3",
     "anchorage": "anchorage_1",
-    "航道": "channel",
-    "主航道": "channel",
+    "channel": "channel",
+    "main channel": "channel",
     "TSS": "channel",
     "tss": "channel",
-    "channel": "channel",
-    "港口": "harbor",
-    "港区": "harbor",
-    "码头": "dock",
-    "dock": "dock",
     "harbor": "harbor",
+    "harbour": "harbor",
+    "port": "harbor",
+    "dock": "dock",
+    "berth": "dock",
+}
+
+LOCATION_ALIAS_ITEMS = sorted(LOCATION_ALIASES.items(), key=lambda item: len(item[0]), reverse=True)
+
+LOCATION_DISPLAY_NAMES_ZH: dict[str, str] = {
+    "anchorage_1": "ANCHORAGE 1",
+    "anchorage_2": "ANCHORAGE 2",
+    "anchorage_3": "ANCHORAGE 3",
+    "channel": "MAIN CHANNEL",
+    "harbor": "HARBOR",
+    "dock": "DOCK",
+}
+
+LOCATION_DISPLAY_NAMES_EN: dict[str, str] = {
+    "anchorage_1": "ANCHORAGE 1",
+    "anchorage_2": "ANCHORAGE 2",
+    "anchorage_3": "ANCHORAGE 3",
+    "channel": "MAIN CHANNEL",
+    "harbor": "HARBOR",
+    "dock": "DOCK",
+}
+
+MOVE_HINTS = ("proceed", "navigate", "head to", "go to", "sail to", "move to", "enter")
+ANCHOR_HINTS = ("anchor", "drop anchor", "moor")
+ROTATE_HINTS = ("turn around", "reverse course", "alter course 180", "turn 180")
+AVOID_HINTS = ("avoid", "evade", "steer clear", "give way")
+STOP_HINTS = ("hold position", "hold present position", "stand by", "wait", "stop", "all stop", "halt")
+SLOW_HINTS = ("reduce speed", "slow down", "maintain safe distance", "keep distance", "dead slow")
+
+CHINESE_DIGIT_MAP: dict[str, str] = {}
+
+ACTION_TO_INTENT = {
+    "move_to": "navigate",
+    "anchor": "anchor",
+    "rotate": "turn_around",
+    "avoid": "avoid",
+    "stop": "wait_hold",
+    "slow": "maintain_distance",
 }
 
 
@@ -92,23 +135,122 @@ def _extract_fields(entities: list[dict]) -> tuple[str, str, str]:
     return vessel, destination, modifier
 
 
-def _resolve_target(entities: list[dict]) -> str | None:
-    """Map extracted location/area_type entities to a scene target id."""
-    for ent in entities:
-        if ent["entity"] in ("location", "area_type"):
-            text = ent["text"].strip()
-            if text in LOCATION_ALIASES:
-                return LOCATION_ALIASES[text]
-            lower = text.lower()
-            if lower in LOCATION_ALIASES:
-                return LOCATION_ALIASES[lower]
-            for key, val in LOCATION_ALIASES.items():
-                if key in text or text in key:
-                    return val
+def _normalize_text(text: str) -> str:
+    return text.strip().lower().replace(" ", "")
+
+
+def _replace_chinese_digits(text: str) -> str:
+    for zh, digit in CHINESE_DIGIT_MAP.items():
+        text = text.replace(zh, digit)
+    return text
+
+
+def _normalize_vessel_for_en(vessel: str) -> str:
+    normalized = vessel.strip().upper()
+    normalized = _replace_chinese_digits(normalized)
+    normalized = normalized.replace("HAIXUN", "HAIXUN ")
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized or "THIS VESSEL"
+
+
+def _normalize_modifier_for_en(modifier: str) -> str:
+    if not modifier:
+        return ""
+    normalized = _replace_chinese_digits(modifier.strip().upper())
+    normalized = normalized.replace("IMMEDIATELY", "IMMEDIATELY")
+    normalized = normalized.replace("AS SOON AS POSSIBLE", "AS SOON AS POSSIBLE")
+    normalized = normalized.replace("WITH CAUTION", "WITH CAUTION")
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized
+
+
+def _normalize_destination_for_en(destination: str, target: str | None) -> str:
+    if target and target in LOCATION_DISPLAY_NAMES_EN:
+        return LOCATION_DISPLAY_NAMES_EN[target]
+
+    normalized = _replace_chinese_digits(destination.strip().upper())
+    replacements: dict[str, str] = {}
+    for source, target_text in replacements.items():
+        normalized = normalized.replace(source, target_text)
+
+    normalized = re.sub(r"\s+", " ", normalized).strip()
+    return normalized or "DESIGNATED AREA"
+
+
+def _normalize_destination_for_zh(destination: str, target: str | None) -> str:
+    if target and target in LOCATION_DISPLAY_NAMES_ZH:
+        return LOCATION_DISPLAY_NAMES_ZH[target]
+    return destination or "DESIGNATED AREA"
+
+
+def _match_target(text: str) -> str | None:
+    normalized = _normalize_text(text)
+    if not normalized:
+        return None
+
+    if len(normalized) < 2:
+        return None
+
+    for key, val in LOCATION_ALIAS_ITEMS:
+        normalized_key = _normalize_text(key)
+        if normalized == normalized_key:
+            return val
+
+    for key, val in LOCATION_ALIAS_ITEMS:
+        normalized_key = _normalize_text(key)
+        if normalized_key in normalized or normalized in normalized_key:
+            return val
+
     return None
 
 
-def generate(intent: str, entities: list[dict]) -> dict:
+def _resolve_target(entities: list[dict], raw_text: str = "") -> str | None:
+    """Map extracted location/area_type entities to a scene target id."""
+    for ent in reversed(entities):
+        if ent["entity"] in ("location", "area_type"):
+            target = _match_target(ent.get("text", ""))
+            if target:
+                return target
+
+    if raw_text:
+        return _match_target(raw_text)
+
+    return None
+
+
+def _infer_boat_action(raw_text: str, target: str | None) -> dict[str, Any] | None:
+    normalized = _normalize_text(raw_text)
+    if not normalized:
+        return None
+
+    if any(token in normalized for token in ANCHOR_HINTS):
+        action = {"action": "anchor", "animate": True}
+        if target:
+            action["target"] = target
+        return action
+
+    if any(token in normalized for token in ROTATE_HINTS):
+        return {"action": "rotate", "animate": True, "angle": 180}
+
+    if any(token in normalized for token in AVOID_HINTS):
+        action = {"action": "avoid", "animate": True}
+        if target:
+            action["target"] = target
+        return action
+
+    if any(token in normalized for token in STOP_HINTS):
+        return {"action": "stop", "animate": True}
+
+    if any(token in normalized for token in SLOW_HINTS):
+        return {"action": "slow", "animate": True}
+
+    if target and any(token in normalized for token in MOVE_HINTS):
+        return {"action": "move_to", "animate": True, "target": target}
+
+    return None
+
+
+def generate(intent: str, entities: list[dict], raw_text: str = "") -> dict:
     """
     Generate standardized command and boat action from NLU results.
 
@@ -118,22 +260,33 @@ def generate(intent: str, entities: list[dict]) -> dict:
       - boat_action: dict describing what the boat should do
     """
     vessel, destination, modifier = _extract_fields(entities)
+    target = _resolve_target(entities, raw_text)
+    boat_action = dict(INTENT_BOAT_ACTIONS.get(intent, INTENT_BOAT_ACTIONS["unknown"]))
+    if target:
+        boat_action["target"] = target
+
+    heuristic_action = _infer_boat_action(raw_text, target)
+    if heuristic_action and boat_action.get("action") == "none":
+        boat_action = heuristic_action
+    elif heuristic_action and "target" in heuristic_action:
+        boat_action["target"] = heuristic_action["target"]
+
+    effective_intent = ACTION_TO_INTENT.get(boat_action.get("action"), intent)
 
     vessel = vessel or "THIS VESSEL"
     destination = destination or "DESIGNATED AREA"
-    modifier_str = f"{modifier.upper()}. " if modifier else ""
+    destination_zh = _normalize_destination_for_zh(destination, boat_action.get("target"))
+    destination_en = _normalize_destination_for_en(destination, boat_action.get("target"))
+    vessel_en = _normalize_vessel_for_en(vessel)
+    modifier_en = _normalize_modifier_for_en(modifier)
+    modifier_str = f"{modifier_en}. " if modifier_en else ""
     modifier_str_zh = f"{modifier}，" if modifier else ""
 
-    template_en = INTENT_SMCP_TEMPLATES.get(intent, INTENT_SMCP_TEMPLATES["unknown"])
-    template_zh = INTENT_SMCP_TEMPLATES_ZH.get(intent, INTENT_SMCP_TEMPLATES_ZH["unknown"])
+    template_en = INTENT_SMCP_TEMPLATES.get(effective_intent, INTENT_SMCP_TEMPLATES["unknown"])
+    template_zh = INTENT_SMCP_TEMPLATES_ZH.get(effective_intent, INTENT_SMCP_TEMPLATES_ZH["unknown"])
 
-    smcp_en = template_en.format(vessel=vessel.upper(), destination=destination.upper(), modifier=modifier_str)
-    smcp_zh = template_zh.format(vessel=vessel, destination=destination, modifier=modifier_str_zh)
-
-    boat_action = dict(INTENT_BOAT_ACTIONS.get(intent, INTENT_BOAT_ACTIONS["unknown"]))
-    target = _resolve_target(entities)
-    if target:
-        boat_action["target"] = target
+    smcp_en = template_en.format(vessel=vessel_en, destination=destination_en, modifier=modifier_str)
+    smcp_zh = template_zh.format(vessel=vessel, destination=destination_zh, modifier=modifier_str_zh)
 
     return {
         "smcp_en": smcp_en,
