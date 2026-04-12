@@ -5,7 +5,7 @@ Convert NLU results (intent + entities) into standardized SMCP
 from __future__ import annotations
 
 import re
-from typing import Any
+from typing import Any, Dict, Optional
 
 INTENT_SMCP_TEMPLATES: dict[str, str] = {
     "navigate": "VESSEL {vessel}, PROCEED TO {destination}. {modifier}OVER.",
@@ -164,7 +164,7 @@ def _normalize_modifier_for_en(modifier: str) -> str:
     return normalized
 
 
-def _normalize_destination_for_en(destination: str, target: str | None) -> str:
+def _normalize_destination_for_en(destination: str, target: Optional[str]) -> str:
     if target and target in LOCATION_DISPLAY_NAMES_EN:
         return LOCATION_DISPLAY_NAMES_EN[target]
 
@@ -177,13 +177,13 @@ def _normalize_destination_for_en(destination: str, target: str | None) -> str:
     return normalized or "DESIGNATED AREA"
 
 
-def _normalize_destination_for_zh(destination: str, target: str | None) -> str:
+def _normalize_destination_for_zh(destination: str, target: Optional[str]) -> str:
     if target and target in LOCATION_DISPLAY_NAMES_ZH:
         return LOCATION_DISPLAY_NAMES_ZH[target]
     return destination or "DESIGNATED AREA"
 
 
-def _match_target(text: str) -> str | None:
+def _match_target(text: str) -> Optional[str]:
     normalized = _normalize_text(text)
     if not normalized:
         return None
@@ -204,7 +204,7 @@ def _match_target(text: str) -> str | None:
     return None
 
 
-def _resolve_target(entities: list[dict], raw_text: str = "") -> str | None:
+def _resolve_target(entities: list[dict], raw_text: str = "") -> Optional[str]:
     """Map extracted location/area_type entities to a scene target id."""
     for ent in reversed(entities):
         if ent["entity"] in ("location", "area_type"):
@@ -218,7 +218,7 @@ def _resolve_target(entities: list[dict], raw_text: str = "") -> str | None:
     return None
 
 
-def _infer_boat_action(raw_text: str, target: str | None) -> dict[str, Any] | None:
+def _infer_boat_action(raw_text: str, target: Optional[str]) -> Optional[Dict[str, Any]]:
     normalized = _normalize_text(raw_text)
     if not normalized:
         return None

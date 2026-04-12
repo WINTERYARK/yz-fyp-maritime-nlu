@@ -8,6 +8,7 @@ import sys
 from contextlib import asynccontextmanager
 from pathlib import Path
 from tempfile import NamedTemporaryFile
+from typing import Optional
 
 from fastapi import FastAPI, HTTPException
 from fastapi.middleware.cors import CORSMiddleware
@@ -30,7 +31,7 @@ class PredictRequest(BaseModel):
 
 class TranscribeRequest(BaseModel):
     audio_base64: str
-    mime_type: str | None = None
+    mime_type: Optional[str] = None
 
 
 @asynccontextmanager
@@ -88,7 +89,7 @@ async def api_predict(req: PredictRequest):
     }
 
 
-def _audio_suffix_from_mime(mime_type: str | None) -> str:
+def _audio_suffix_from_mime(mime_type: Optional[str]) -> str:
     mapping = {
         "audio/webm": ".webm",
         "audio/webm;codecs=opus": ".webm",

@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
-from typing import Any
+from typing import Any, Union
 
 try:
     from faster_whisper import WhisperModel
@@ -89,7 +89,7 @@ def load_asr_model():
     return _asr_model
 
 
-def transcribe_audio(audio_path: str | Path) -> dict[str, Any]:
+def transcribe_audio(audio_path: Union[str, Path]) -> dict[str, Any]:
     model = load_asr_model()
 
     segments, info = model.transcribe(
